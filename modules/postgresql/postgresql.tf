@@ -34,12 +34,42 @@ resource "helm_release" "postgresql" {
         limits   = { memory = "1Gi" }
       }
       pdb = { create = false }
+      # exec pg_isready her çağrıda runc exec + Postgres backend fork'u demek; düşük CPU'da probe'un kendisi yük
+      # oluyordu. TCP kontrolü kubelet içinden yapılır, container'da süreç başlatmaz.
+      customLivenessProbe = {
+        tcpSocket           = { port = "tcp-postgresql" }
+        initialDelaySeconds = 30
+        periodSeconds       = 30
+        timeoutSeconds      = 10
+        failureThreshold    = 6
+      }
+      customReadinessProbe = {
+        tcpSocket        = { port = "tcp-postgresql" }
+        periodSeconds    = 15
+        timeoutSeconds   = 10
+        failureThreshold = 6
+      }
     }
     backup = {
       enabled = var.backup_enabled
       cronjob = {
         schedule          = "0 2 * * *"
         concurrencyPolicy = "Forbid"
+        # Saklama: en çok 7 günlük yedek (uygulamaların gizlilik metinleri "yedekler 7 gün" der). Döküm zstd ile
+        # sıkıştırılır; yarım kalan döküm .part adıyla kalır, tamamlanınca yeniden adlandırılır. Geri yükleme:
+        #   zstd -dc pg_dumpall-<tarih>.pgdump.zst | psql -U postgres -f -
+        command = [
+          "/bin/bash",
+          "-c",
+          join("\n", [
+            "set -euo pipefail",
+            "export PGPASSWORD=\"$${PGPASSWORD:-$(< \"$PGPASSWORD_FILE\")}\"",
+            "f=\"$${PGDUMP_DIR}/pg_dumpall-$(date '+%Y-%m-%d-%H-%M').pgdump.zst\"",
+            "pg_dumpall --clean --if-exists --load-via-partition-root --quote-all-identifiers --no-password | zstd -q -3 -T1 -o \"$f.part\"",
+            "mv \"$f.part\" \"$f\"",
+            "find \"$PGDUMP_DIR\" -maxdepth 1 -name 'pg_dumpall-*' -mtime +6 -print -delete",
+          ]),
+        ]
         storage = {
           enabled        = true
           storageClass   = var.storage_class
