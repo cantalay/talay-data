@@ -55,6 +55,21 @@ resource "helm_release" "postgresql" {
       cronjob = {
         schedule          = "0 2 * * *"
         concurrencyPolicy = "Forbid"
+        # Saklama: en çok 7 günlük yedek (uygulamaların gizlilik metinleri "yedekler 7 gün" der). Döküm zstd ile
+        # sıkıştırılır; yarım kalan döküm .part adıyla kalır, tamamlanınca yeniden adlandırılır. Geri yükleme:
+        #   zstd -dc pg_dumpall-<tarih>.pgdump.zst | psql -U postgres -f -
+        command = [
+          "/bin/bash",
+          "-c",
+          join("\n", [
+            "set -euo pipefail",
+            "export PGPASSWORD=\"$${PGPASSWORD:-$(< \"$PGPASSWORD_FILE\")}\"",
+            "f=\"$${PGDUMP_DIR}/pg_dumpall-$(date '+%Y-%m-%d-%H-%M').pgdump.zst\"",
+            "pg_dumpall --clean --if-exists --load-via-partition-root --quote-all-identifiers --no-password | zstd -q -3 -T1 -o \"$f.part\"",
+            "mv \"$f.part\" \"$f\"",
+            "find \"$PGDUMP_DIR\" -maxdepth 1 -name 'pg_dumpall-*' -mtime +6 -print -delete",
+          ]),
+        ]
         storage = {
           enabled        = true
           storageClass   = var.storage_class
