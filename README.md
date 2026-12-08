@@ -50,3 +50,4 @@ almadan önce bu tabloyu güncelleyin.
 | 1 | vitafinder | api, worker (`vitafinder:` prefix) |
 | 2 | financefollower | api, analytics (`financefollower:` prefix) |
 | 3 | todogi | api, worker (`todogi:` prefix) |
+| 4 | bscoach | api, worker (`bscoach:` prefix) |
