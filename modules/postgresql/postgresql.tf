@@ -11,6 +11,9 @@ resource "helm_release" "postgresql" {
 
   values = [yamlencode({
     architecture = "standalone"
+    # pgaudit chart varsayılanı; pg_stat_statements hangi sorgunun pahalı olduğunu gösterir (değişikliği yeniden başlatma ister).
+    # Görünümü okumak için ilgili veritabanında bir kez: create extension if not exists pg_stat_statements;
+    postgresqlSharedPreloadLibraries = "pgaudit,pg_stat_statements"
     auth = {
       username       = var.username
       database       = var.database
@@ -30,10 +33,24 @@ resource "helm_release" "postgresql" {
         annotations  = { "helm.sh/resource-policy" = "keep" }
       }
       resources = {
-        requests = { cpu = "50m", memory = "256Mi" }
-        limits   = { memory = "1Gi" }
+        requests = { cpu = "50m", memory = "1Gi" }
+        # Sınır dosya önbelleğini de kapsar: 1 Gi iken 25 GB'lık veriler aynı sayfaları diskten yeniden okuyordu (2026-12-22).
+        limits = { memory = "2Gi" }
       }
-      pdb = { create = false }
+      extendedConfiguration = <<-EOT
+        shared_buffers = 512MB
+        effective_cache_size = 1536MB
+        work_mem = 8MB
+        maintenance_work_mem = 128MB
+        # daha seyrek checkpoint: aynı sayfa kısa aralıklarla yeniden yazılmaz, WAL'a tam sayfa kopyası daha az girer
+        checkpoint_timeout = 15min
+        max_wal_size = 2GB
+        wal_compression = lz4
+        # SSD: rastgele okuma sıralı okumaya yakın
+        random_page_cost = 1.1
+        track_io_timing = on
+      EOT
+      pdb                   = { create = false }
       # exec pg_isready her çağrıda runc exec + Postgres backend fork'u demek; düşük CPU'da probe'un kendisi yük
       # oluyordu. TCP kontrolü kubelet içinden yapılır, container'da süreç başlatmaz.
       customLivenessProbe = {
