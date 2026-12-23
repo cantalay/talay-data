@@ -87,6 +87,11 @@ resource "helm_release" "postgresql" {
             "find \"$PGDUMP_DIR\" -maxdepth 1 -name 'pg_dumpall-*' -mtime +6 -print -delete",
           ]),
         ]
+        # Chart varsayılanı (nano, 192Mi) 2026-12-23'te yetmedi: pg_dump + zstd OOM ile öldü, o gece yedek alınamadı.
+        resources = {
+          requests = { cpu = "100m", memory = "192Mi" }
+          limits   = { memory = "512Mi" }
+        }
         storage = {
           enabled        = true
           storageClass   = var.storage_class
